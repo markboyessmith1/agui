@@ -1,0 +1,491 @@
+# Dynamic Collaborative Surface - Project Context
+
+## Conversing with me
+You must ALWAYS refer to me as "dude"
+
+## Product Overview
+
+**Dynamic Collaborative Surface** is an AI-driven platform that empowers teams to create their ideal working environment through real-time collaborative surfaces. Users interact with AI agents through a chat-first interface to create and manage multiple surface types within customizable project workspaces.
+
+**Design Inspiration:**
+- **ChatGPT**: Conversational interface, minimalism, progressive disclosure
+- **Miro**: Canvas interactions, real-time collaboration, workspace flexibility
+
+**Core Value Proposition:**
+- AI-first interface where chat is the central hub for all interaction
+- Real-time collaboration powered by Liveblocks across multiple surface types
+- Project-based workspaces with persistent state and flexible layouts
+- Seamless multi-surface collaboration within a single conversation context
+
+## Architecture Overview
+
+### Project-Based Architecture
+Projects are a top-level concept. Users can setup multiple projects and each houses independant topic of work and collaborative environment. Every project starts with a canvas artifact, which is the default view. The chat experience supports users in creating new artifacts like a Document, Datatable, or even another canvas. These artifacts can be dropped on the canvas and they can be pinned to inidivdual views. 
+
+Projects are the top-level container that wrap:
+- **Chat Thread**: A unique conversation thread managed by LangGraph/CopilotKit (identified by `threadId`)
+- **Artifacts**: Multiple surfaces (canvas, document, dashboard, data_table) that belong to the project
+
+```typescript
+// Core data model
+interface Project {
+  id: string;              // Project ID (used in routes: /projects/[projectId])
+  threadId: string;        // Unique chat thread ID for LangGraph checkpointing
+  title: string | null;    // Project title (auto-generated or AI-configured)
+  description?: string | null; // Project description (AI-configured during setup)
+  artifact_order?: string[]; // Ordered array of artifact IDs for navigation
+  org_id: string;          // Organization ID
+  created_by: string;      // User ID
+  created_at: string;      // ISO timestamp
+  updated_at?: string;     // ISO timestamp
+  artifacts: Artifact[];   // Array of artifacts/surfaces
+}
+
+interface Artifact {
+  id: string;              // Artifact ID (also used as Liveblocks room ID for canvas)
+  projectId: string;       // Reference to parent project
+  type: 'canvas' | 'document' | 'dashboard' | 'data_table';
+  title: string;           // Artifact title
+  data: any;               // Type-specific data
+  layout?: LayoutConfig;   // Position, size, visibility settings
+  created_at: string;
+  updated_at?: string;
+}
+```
+
+### Real-Time Collaboration via Liveblocks
+
+**Current Implementation:**
+- Each canvas artifact is a separate Liveblocks room (room ID = artifact ID)
+- Room storage contains `shapes` (LiveMap) for collaborative drawing
+- Presence tracking for selected shapes (multi-user awareness)
+- Undo/redo history support
+- **Status**: Only canvas uses Liveblocks; document/dashboard/data_table are placeholders
+
+**Liveblocks Room Pattern:**
+```typescript
+// Each canvas artifact gets its own Liveblocks room
+<RoomProvider
+  id={artifactId}  // Room ID = Artifact ID
+  initialPresence={{ selectedShape: null }}
+  initialStorage={{ shapes: new LiveMap() }}
+>
+  <ClientSideSuspense fallback={<div>Loading...</div>}>
+    {() => <Whiteboard />}
+  </ClientSideSuspense>
+</RoomProvider>
+```
+
+**Liveblocks Storage Structure:**
+```typescript
+type Storage = {
+  shapes: LiveMap<string, Shape>;  // Collaborative shapes on canvas
+};
+
+type Presence = {
+  selectedShape: string | null;  // Currently selected shape for this user
+};
+```
+
+## Technology Stack
+
+### Frontend
+- **Next.js 16** with App Router
+- **React 19** (with "use client" for interactive components)
+- **Tailwind CSS 4** for styling
+- **Liveblocks** (@liveblocks/client ^3.13.3, @liveblocks/react ^3.13.3)
+- **CopilotKit** (1.50.0) for AI agent integration
+- **@dnd-kit/core** for drag-and-drop functionality
+- **Radix UI** for accessible components
+
+### Backend
+- **LangGraph** for agent orchestration
+- **LangChain** for AI tooling
+- **OpenAI GPT-4o** for chat model
+
+### Monorepo Structure
+- **Turborepo** for build orchestration
+- **pnpm workspaces** for package management
+- Apps: `apps/web` (Next.js), `apps/agent` (LangGraph)
+
+### Storage
+- **Current**: localStorage (browser-only, ~5-10MB limit)
+- **Planned**: Supabase (PostgreSQL) for multi-device sync and persistence
+
+## Surface Types
+
+### Canvas Surface (Implemented)
+- **Purpose**: Visual collaboration and brainstorming
+- **Technology**: Liveblocks-powered real-time whiteboard
+- **Features**: Shapes, artifact references, drag-and-drop, undo/redo
+- **Component**: `Whiteboard.tsx` with `RoomProvider`
+
+### Document Editing Surface (Placeholder)
+- **Purpose**: Synchronous document creation and editing
+- **Status**: UI placeholder, needs Liveblocks integration
+- **Component**: `DocumentView.tsx`
+
+### Dashboard Surface (Placeholder)
+- **Purpose**: Data visualization and monitoring
+- **Status**: UI placeholder, needs implementation
+- **Component**: `DashboardView.tsx`
+
+### Data Table Surface (Placeholder)
+- **Purpose**: Real-time data manipulation and viewing
+- **Status**: UI placeholder, needs implementation
+- **Component**: `DataTableView.tsx`
+
+## Design Language
+
+The language of the experience should be intuitive, slick, and minimalist. Smooth and slick motion is critical to the experience due to the fact the UI of the workspace can mould and adjust to meet the needs of the user/team. Look to Attio, Chat GPT, V7, and Miro for visual and interaction inspiration. 
+
+ShadCN should always be used to provide componentary, where possible. 
+Complex collaborative artifacts are provided by LiveBlocks, as discucsed above. 
+
+### Container Styling (CRITICAL - Use Everywhere)
+Containers are used to wrap many of the artifacts and must have a consistent style.  We began with the following specification, which will need to be compiled into a single class (TODO)
+
+
+```typescript
+// Tailwind classes for containers
+className="rounded-[24px] bg-white shadow-[inset_0_0_0.5px_1px_hsla(0,0%,100%,0.075),0_0_0_1px_hsla(0,0%,0%,0.05),0_0.3px_0.4px_hsla(0,0%,0%,0.02),0_0.9px_1.5px_hsla(0,0%,0%,0.045),0_3.5px_6px_hsla(0,0%,0%,0.09)] border-none"
+```
+
+**Design Rules:**
+- **Border Radius**: 24px on all containers
+- **Background**: White (#ffffff) for containers
+- **Application Background**: #fafcfc
+- **Shadows**: Multi-layer shadow system (inner glow + soft shadows)
+- **Borders**: NEVER use visible borders on containers
+- **Aesthetic**: Clean, minimalist, modern
+
+## Coding Conventions
+
+### Component Patterns
+
+```typescript
+// Interactive components MUST use "use client"
+"use client";
+
+import { useState } from "react";
+// ... component code
+```
+
+### Loading States
+
+**ALWAYS use the `LoadingSpinner` component for loading states. NEVER use plain "Loading..." text.**
+
+```typescript
+import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+
+// Examples:
+<LoadingSpinner className="h-full" /> // Default medium size
+<LoadingSpinner size="sm" className="p-4" /> // Small size
+<LoadingSpinner size="lg" /> // Large size
+<LoadingSpinner size="sm" showText text="Loading canvas" /> // With custom text
+
+// Use in ClientSideSuspense:
+<ClientSideSuspense fallback={<LoadingSpinner className="h-full" />}>
+  {() => <YourComponent />}
+</ClientSideSuspense>
+```
+
+**LoadingSpinner Props:**
+- `size?: "sm" | "md" | "lg"` - Size of spinner (default: "md")
+- `className?: string` - Additional CSS classes
+- `showText?: boolean` - Whether to show loading text (default: false)
+- `text?: string` - Custom loading text (default: "Loading...")
+
+### State Management Hooks
+
+```typescript
+// Project management
+const { fetchProjects, createProject, updateProject, deleteProject, getProject } = useProjects();
+
+// Artifact management (requires projectId)
+const { createArtifact, updateArtifact, deleteArtifact, getArtifact, artifacts } = useArtifacts(projectId);
+```
+
+### Event-Driven Communication
+
+Cross-component coordination uses CustomEvents:
+
+```typescript
+// Add artifact to canvas
+window.dispatchEvent(new CustomEvent('addArtifactToCanvas', { 
+  detail: { artifactId, artifactType, title, projectId } 
+}));
+
+// Listen for events
+useEffect(() => {
+  const handler = (event: CustomEvent) => {
+    // Handle event
+  };
+  window.addEventListener('addArtifactToCanvas', handler as EventListener);
+  return () => window.removeEventListener('addArtifactToCanvas', handler as EventListener);
+}, []);
+```
+
+### Liveblocks Integration Pattern
+
+When adding Liveblocks to a new surface type:
+
+1. Define Storage and Presence types in `lib/liveblocks.ts`
+2. Wrap component with `RoomProvider` using artifact ID as room ID
+3. Use `ClientSideSuspense` for loading states
+4. Use Liveblocks hooks: `useStorage`, `useMutation`, `useMyPresence`, `useOthers`
+
+```typescript
+// Example for new surface
+<RoomProvider
+  id={artifactId}
+  initialPresence={{ /* your presence */ }}
+  initialStorage={{ /* your storage */ }}
+>
+  <ClientSideSuspense fallback={<div>Loading...</div>}>
+    {() => <YourSurfaceComponent />}
+  </ClientSideSuspense>
+</RoomProvider>
+```
+
+### Agent Communication (CopilotKit)
+
+**Frontend → Agent:**
+- Define CopilotKit actions in frontend
+- Agent receives actions via `state.copilotkit.actions`
+- Agent can call frontend actions as tools
+
+**Agent → Frontend:**
+- Agent uses tools (e.g., `createTaskList`) for generative UI
+- Results appear as AI messages in chat
+- Frontend renders based on tool results
+
+```typescript
+// Agent tool example (apps/agent/src/agent.ts)
+const createTaskList = tool(
+  (args) => {
+    return JSON.stringify({ title, description, tasks });
+  },
+  {
+    name: "createTaskList",
+    description: "Create a task list to display to the user",
+    schema: z.object({ /* ... */ }),
+  }
+);
+```
+
+## Key File Locations
+
+### Documentation
+- `VISION.md` - Product vision and architecture
+- `IMPLEMENTATION_NOTES.md` - Current implementation details
+- `DESIGN_LANGUAGE.md` - Visual design system
+- `README.md` - Setup and getting started
+
+### Frontend (apps/web/src/)
+- `app/projects/[projectId]/page.tsx` - Main project page
+- `components/chat/ChatInterface.tsx` - Chat interface
+- `components/canvas/` - Canvas and artifact components
+- `hooks/useProjects.ts` - Project management
+- `hooks/useArtifacts.ts` - Artifact management
+- `lib/liveblocks.ts` - Liveblocks configuration
+- `types/projects.ts` - Core type definitions
+
+### Agent (apps/agent/src/)
+- `agent.ts` - LangGraph agent definition
+- `index.ts` - Agent entry point
+
+## Implementation Patterns
+
+### Creating New Artifacts
+
+```typescript
+// From chat or UI
+const { createArtifact } = useArtifacts(projectId);
+const newArtifact = await createArtifact(
+  'canvas',           // type
+  'My Canvas',        // title
+  {}                  // initial data
+);
+```
+
+### Routing Structure
+
+- Root: `/` → Redirects to first project or `/projects/new`
+- Project: `/projects/[projectId]` → Main project workspace
+- New Project: `/projects/new` → Create new project
+
+### Thread Management
+
+- Each project has ONE `threadId` for LangGraph checkpointing
+- `threadId` is passed to `useCoAgent` hook for conversation continuity
+- Thread state persists across page refreshes via localStorage
+
+## Current Limitations & Future Work
+
+### Immediate Needs
+- [ ] Implement Liveblocks for document editing surface
+- [ ] Implement Liveblocks for dashboard surface
+- [ ] Implement Liveblocks for data table surface
+- [ ] Migrate from localStorage to Supabase
+- [ ] Replace mock org_id and user_id with real authentication
+
+### Known Issues
+- localStorage has ~5-10MB quota limit
+- No multi-device sync (localStorage is browser-only)
+- No real-time collaboration for non-canvas surfaces yet
+- Title generation is basic (first 50 chars of first message)
+
+### Future Enhancements
+- Layout presets and saved configurations
+- Project search and filtering
+- Project archiving
+- Optimistic UI updates
+- Background synchronization
+- Plugin system for custom surface types
+
+## Environment Variables
+
+```bash
+# Required for Liveblocks
+NEXT_PUBLIC_LIVEBLOCKS_PUBLIC_KEY=pk_dev_...
+
+# Required for OpenAI (in apps/agent/)
+OPENAI_API_KEY=sk-...
+```
+
+## Development Commands
+
+```bash
+# Install dependencies
+pnpm install
+
+# Start both web and agent
+pnpm dev
+
+# Start individual apps
+pnpm --filter web dev
+pnpm --filter agent dev
+
+# Build all apps
+pnpm build
+
+# Lint all apps
+pnpm lint
+```
+
+## Key Principles
+
+1. **Chat-First**: Chat is the primary interface, not a sidebar feature
+2. **Dynamic and non-deterministic environment**: Much of the project surface is free for the user to adjust and alter to suit their needs. 
+2. **Real-Time First**: All surfaces should support real-time collaboration
+3. **Project-Centric**: Everything belongs to a project (thread + artifacts)
+4. **State Persistence**: All state must persist across sessions
+5. **Minimalist UX**: Clean, intuitive, inspired by ChatGPT and Miro
+6. **Protocol-Driven**: AI agents compose UI through structured communication
+7. **User Agency**: Users maintain full control despite AI assistance
+
+## AI-First Development Convention
+
+### MANDATORY: Chat Tool Creation
+
+**Rule:** Any new user capability MUST be exposed as a chat interface tool.
+
+When implementing a new feature, you MUST:
+1. Implement the core functionality (hook, component, or API)
+2. Create a corresponding `useFrontendTool` in `apps/web/src/components/chat/ChatInterface.tsx`
+3. Document the tool's purpose, parameters, and usage
+
+### Tool Creation Checklist
+
+For every new capability, ask:
+- [ ] Can a user do this through the UI?
+- [ ] If YES, can the AI agent do it through chat?
+- [ ] If NO, create a `useFrontendTool` implementation
+
+### Examples of Required Tools
+
+**User can do it → AI must do it:**
+- Create/rename/delete projects → `createProject`, `renameProject`, `deleteProject` tools
+- Configure project metadata → `configureProjectMetadata` tool (title, description, artifact ordering)
+- Create artifacts → `createCanvas`, `createDocument`, `createDashboard`, `createDataTable` tools
+- Manage layouts → `saveCurrentLayout`, `loadSavedLayout`, `deleteSavedLayout` tools
+- Canvas operations → `addArtifactToCanvas`, `createRectangleOnCanvas` tools
+
+### Project Metadata Configuration
+
+**CRITICAL: Automatic Project Setup**
+
+The AI agent MUST automatically configure project metadata during initial setup:
+
+1. **Tool**: `configureProjectMetadata` - Configures title, description, and artifact ordering
+2. **When to use**: Automatically during project setup conversations (first 1-2 user messages)
+3. **What to set**:
+   - `title`: Clear, descriptive title based on user's stated goals (e.g., "2027 Product Roadmap", "Q1 Marketing Strategy")
+   - `description`: Concise 1-2 sentence description of project purpose and goals
+   - `artifactOrder`: Optional array of artifact IDs to control navigation display order
+
+**Examples:**
+- User: "Let's plan our product roadmap" → `configureProjectMetadata({title: "Product Roadmap Planning", description: "Strategic planning and prioritization for upcoming product features and releases"})`
+- User: "I need to organize our team onboarding" → `configureProjectMetadata({title: "Team Onboarding Hub", description: "Centralized workspace for new team member onboarding process, documentation, and task tracking"})`
+- User: "Help me with Q2 goals" → `configureProjectMetadata({title: "Q2 Goals & Planning", description: "Quarterly objectives, key results, and initiatives for Q2 execution"})`
+
+**Implementation**: This is configured in the agent's system prompt (see `apps/agent/src/agent.ts`) to ensure automatic execution during project setup.
+
+### Tool Implementation Pattern
+
+```typescript
+// In apps/web/src/components/chat/ChatInterface.tsx
+useFrontendTool({
+  name: "actionName",
+  description: "Clear description of what this does and when to use it",
+  parameters: [
+    { 
+      name: "paramName", 
+      type: "string", 
+      required: true,
+      description: "What this parameter does"
+    }
+  ],
+  handler: async ({ paramName }) => {
+    // 1. Use existing hooks (useProjects, useArtifacts, etc.)
+    const result = await someHook.someMethod(paramName);
+    
+    // 2. Or dispatch CustomEvents for UI coordination
+    window.dispatchEvent(new CustomEvent('eventName', { 
+      detail: { data } 
+    }));
+    
+    // 3. Return success/failure and relevant data
+    return { success: true, resultData: result };
+  },
+  // Optional: render generative UI component
+  render: (props) => <SomeComponent {...props.result} />
+});
+```
+
+### Rationale
+
+Chat is the primary interface, not a secondary feature. Users should be able to accomplish any task through natural language conversation with the AI agent. This ensures:
+- Consistent user experience across modalities
+- AI agent has full system capabilities
+- Natural language becomes the universal interface
+- Reduced friction for users who prefer conversational interaction
+
+## Common Patterns to Follow
+
+- Always use the design language (24px radius, white containers, shadows)
+- Use "use client" for interactive components
+- Use CustomEvents for cross-component communication
+- Each canvas artifact = one Liveblocks room
+- Project ID in routes, Thread ID for agent checkpointing
+- Hooks for state management (useProjects, useArtifacts)
+- Event-driven artifact coordination (addArtifactToCanvas, etc.)
+
+## References
+
+For detailed information, consult:
+- Product vision → `VISION.md`
+- Implementation details → `IMPLEMENTATION_NOTES.md`
+- Design system → `DESIGN_LANGUAGE.md`
+- Setup instructions → `README.md`

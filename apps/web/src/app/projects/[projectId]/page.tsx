@@ -1,70 +1,93 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { ChatNavPanel } from "@/components/layout/ChatNavPanel";
+import { useState, useEffect, useRef } from "react";
 import { ChatInterface } from "@/components/chat/ChatInterface";
-import { EmptyConversationState } from "@/components/chat/EmptyConversationState";
-import { useRouter } from "next/navigation";
 import { useProjects } from "@/hooks/useProjects";
-import { useEffect, useState } from "react";
+import { useArtifacts } from "@/hooks/useArtifacts";
+import { motion } from "motion/react";
+import { springPresets } from "@/lib/motion-config";
+import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 
-export default function ProjectPage() {
+export default function ProjectHomeView() {
   const params = useParams();
-  const router = useRouter();
   const projectId = params?.projectId as string;
-  const { getProject, createProject } = useProjects();
-  const [isValidating, setIsValidating] = useState(true);
+  const { getProject } = useProjects();
+  const { artifacts, loading } = useArtifacts(projectId);
+  const project = getProject(projectId);
+  
+  // State to hold initial prompt - starts as null (not checked yet), becomes string or undefined after check
+  const [initialPrompt, setInitialPrompt] = useState<string | undefined | null>(null);
+  const [chatReady, setChatReady] = useState(false);
+  
+  // Ref to track which projectIds we've already read from sessionStorage
+  // This prevents React StrictMode's double-run from clearing the prompt
+  const hasReadPromptRef = useRef<Set<string>>(new Set());
 
+  // Extract initial prompt from sessionStorage when project changes
   useEffect(() => {
-    if (projectId) {
-      const project = getProject(projectId);
-      if (!project) {
-        // Project doesn't exist, could redirect or show error
-        // For now, we'll allow it to proceed (might be created on first message)
-        setIsValidating(false);
+    if (projectId && !hasReadPromptRef.current.has(projectId)) {
+      // Mark this projectId as read to prevent duplicate reads
+      hasReadPromptRef.current.add(projectId);
+      
+      const promptKey = `project-${projectId}-prompt`;
+      const storedPrompt = sessionStorage.getItem(promptKey);
+      
+      if (storedPrompt) {
+        console.log('[ProjectHomeView] Found initial prompt in sessionStorage:', storedPrompt);
+        setInitialPrompt(storedPrompt);
+        // Clear from sessionStorage after extracting (only used once)
+        sessionStorage.removeItem(promptKey);
       } else {
-        setIsValidating(false);
+        // No prompt for this project - explicitly set to undefined (not null)
+        setInitialPrompt(undefined);
       }
-    } else {
-      setIsValidating(false);
+      
+      // Reset chatReady when project changes
+      setChatReady(false);
     }
-  }, [projectId, getProject]);
+  }, [projectId]);
 
-  const handleNewProject = async () => {
-    const newProject = await createProject();
-    if (newProject) {
-      router.push(`/projects/${newProject.id}`);
+  // Clear initial prompt once chat is ready (after first auto-submit)
+  useEffect(() => {
+    if (chatReady && initialPrompt) {
+      console.log('[ProjectHomeView] Chat ready, clearing initial prompt');
+      setInitialPrompt(undefined);
     }
-  };
+  }, [chatReady, initialPrompt]);
 
-  if (isValidating) {
-    return (
-      <div className="flex h-screen">
-        <ChatNavPanel />
-        <div className="flex-1 flex items-center justify-center my-4 mr-4">
-          <div className="text-gray-500">Loading...</div>
-        </div>
-      </div>
-    );
-  }
-
-  // Get threadId for key prop to force remount when thread changes
-  const project = projectId ? getProject(projectId) : undefined;
-  const threadId = project?.threadId || projectId;
+  // Don't render ChatInterface until we've checked for initialPrompt (null means not checked yet)
+  const promptIsReady = initialPrompt !== null;
 
   return (
-    <div className="flex h-screen">
-      <ChatNavPanel />
-      <div className="flex-1 flex flex-col h-full my-4 mr-4 content-region">
-        {projectId ? (
-          <ChatInterface key={threadId} projectId={projectId} />
-        ) : (
-          // <EmptyConversationState onNewConversation={handleNewProject} />
-          <div>
-            <h1>No project selected</h1>
+    <motion.div 
+      className="py-4 h-full flex flex-col content-region"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={springPresets.smooth}
+    >
+      {loading || !promptIsReady ? (
+        <div className="flex items-center justify-center h-full">
+          <LoadingSpinner className="h-full" />
+        </div>
+      ) : !project ? (
+        <div className="flex items-center justify-center h-full">
+          <div className="text-center text-gray-500">
+            <p className="mb-2">Project not found</p>
+            <p className="text-sm">Try refreshing the page or creating a new project.</p>
           </div>
-        )}
-      </div>
-    </div>
+        </div>
+      ) : (
+        <div className="flex-1 overflow-hidden flex flex-col items-center">
+          <div className="w-full max-w-[800px] h-full flex flex-col">
+            <ChatInterface 
+              projectId={projectId}
+              initialPrompt={initialPrompt === null ? undefined : initialPrompt}
+              onReady={() => setChatReady(true)}
+            />
+          </div>
+        </div>
+      )}
+    </motion.div>
   );
 }

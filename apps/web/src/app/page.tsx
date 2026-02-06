@@ -1,27 +1,45 @@
 "use client";
 
-import { useEffect } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { ChatNavPanel } from "@/components/layout/ChatNavPanel";
+import { ChatInput } from "@/components/chat/ChatInput";
 import { useProjects } from "@/hooks/useProjects";
 
 export default function HomePage() {
   const router = useRouter();
-  const { projects, loading } = useProjects();
+  const { createProject } = useProjects();
+  const [isCreating, setIsCreating] = useState(false);
 
-  useEffect(() => {
-    if (!loading) {
-      // Redirect to first project if available, otherwise show empty state
-      if (projects.length > 0) {
-        router.push(`/projects/${projects[0].id}`);
-      } else {
-        router.push("/projects/new");
+  const handleSubmit = async (prompt: string) => {
+    setIsCreating(true);
+    try {
+      // Create project with null title (title set by user later)
+      const project = await createProject(null);
+      if (!project) {
+        throw new Error("Failed to create project");
       }
+
+      // Store prompt in sessionStorage for initial auto-submit
+      // This is transient - will be cleared after first submission
+      sessionStorage.setItem(`project-${project.id}-prompt`, prompt);
+
+      // Navigate to project - ChatInterface will auto-submit the prompt
+      router.push(`/projects/${project.id}`);
+    } catch (error) {
+      console.error("Error creating project:", error);
+    } finally {
+      setIsCreating(false);
     }
-  }, [projects, loading, router]);
+  };
 
   return (
-    <div className="flex items-center justify-center h-screen">
-      <div className="text-gray-500">Redirecting...</div>
+    <div className="flex h-screen">
+      <ChatNavPanel />
+      {/* Main content area - centered chat input */}
+      <div className="flex-1 flex flex-col h-full my-4 mr-4 content-region items-center justify-center">
+        <ChatInput onSubmit={handleSubmit} isLoading={isCreating} />
+      </div>
     </div>
   );
 }

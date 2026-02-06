@@ -2,6 +2,24 @@
 
 This document defines the design system and visual guidelines for the application.
 
+## Design Philosophy
+
+The language of the experience should be intuitive, slick, and minimalist. Smooth and slick motion is critical to the experience due to the fact the UI of the workspace can mould and adjust to meet the needs of the user/team.
+
+### Design Inspiration
+
+Look to these products for visual and interaction inspiration:
+- **Attio**: Modern UI patterns and interactions
+- **ChatGPT**: Conversational interface, minimalism, progressive disclosure
+- **V7**: Clean visual design
+- **Miro**: Canvas interactions, real-time collaboration, workspace flexibility
+
+### Component Libraries
+
+- **ShadCN**: Should always be used to provide componentary, where possible
+- **Radix UI**: For accessible, unstyled primitives
+- **Liveblocks**: For complex collaborative artifacts (canvas, real-time features)
+
 ## Color Palette
 
 ### Background Colors
@@ -62,3 +80,21 @@ Containers are the primary surface elements used throughout the application. The
 - The white background ensures containers stand out against the `#fafcfc` application background
 - The multi-layer shadow system provides sophisticated depth and visual separation
 - Avoid adding borders to containers as they conflict with the clean, modern aesthetic
+
+## Motion & Animation
+
+Smooth and slick motion is critical to the experience. The UI should feel fluid and responsive as it adapts to user needs.
+
+### Principles
+
+- **Purposeful**: Animations should guide attention and provide feedback
+- **Subtle**: Avoid jarring or distracting movements
+- **Consistent**: Use consistent timing and easing across the application
+- **Performance**: Ensure animations don't impact perceived performance
+
+## Common Patterns
+
+- Always use the design language (24px radius, white containers, shadows)
+- Use ShadCN components where possible
+- Rely on shadow and background contrast for visual separation (no borders)
+- Maintain a clean, minimalist, modern aesthetic throughout

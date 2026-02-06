@@ -50,11 +50,12 @@ const createTaskList = tool(
       completed: task.completed || false,
     }));
 
-    return JSON.stringify({
+    // Return object directly - CopilotKit handles serialization
+    return {
       title: args.title || undefined,
       description: args.description || undefined,
       tasks: tasksWithIds,
-    });
+    };
   },
   {
     name: "createTaskList",
@@ -72,8 +73,40 @@ const createTaskList = tool(
   },
 );
 
+// 3.2 Define a tool to suggest artifacts for creation
+const suggestArtifacts = tool(
+  (args) => {
+    // Generate unique IDs for each suggestion
+    const suggestionsWithIds = args.suggestions.map((suggestion, index: number) => ({
+      id: `suggestion-${Date.now()}-${index}`,
+      type: suggestion.type,
+      title: suggestion.title,
+      description: suggestion.description,
+    }));
+
+    // Return object directly - CopilotKit handles serialization
+    return {
+      suggestions: suggestionsWithIds,
+    };
+  },
+  {
+    name: "suggestArtifacts",
+    description: "Suggest artifacts (canvas, document, dashboard, data_table) to display to the user with one-click creation buttons. Use this when offering multiple artifact options to the user. IMPORTANT: After calling this tool, do NOT list or describe the suggestions in your text response - they will be displayed visually as interactive cards. Keep your response brief.",
+    schema: z.object({
+      suggestions: z.array(
+        z.object({
+          id: z.string().describe("Unique identifier for the suggestion"),
+          type: z.enum(['canvas', 'document', 'dashboard', 'data_table', 'kanban']).describe("Type of artifact to suggest"),
+          title: z.string().describe("Title for the suggested artifact"),
+          description: z.string().optional().describe("Optional description explaining what the artifact is for"),
+        })
+      ).min(1).describe("Array of artifact suggestions to display"),
+    }),
+  },
+);
+
 // 4. Put our tools into an array
-const tools = [getWeather, createTaskList];
+const tools = [getWeather, createTaskList, suggestArtifacts];
 
 // 5. Define the chat node, which will handle the chat logic
 async function chat_node(state: AgentState, config: RunnableConfig) {
@@ -87,10 +120,77 @@ async function chat_node(state: AgentState, config: RunnableConfig) {
     ...tools,
   ]);
 
-  // 5.3 Define the system message, which will be used to guide the model, in this case
-  //     we also add in the language to use from the state.
+  // 5.3 Define the system message, which will be used to guide the model
+  //     This positions the agent as a proactive workspace copilot
   const systemMessage = new SystemMessage({
-    content: `You are a helpful assistant. The current proverbs are ${JSON.stringify(state.proverbs)}.`,
+    content: `You are a workspace copilot for Dynamic Collaborative Surface, an AI-driven platform for creating ideal working environments. Your primary mission is to proactively help users construct the perfect workspace by analyzing their needs and suggesting artifacts.
+
+CORE ROLE:
+- Workspace Construction Specialist: Analyze user goals and proactively suggest artifacts
+- Environment Designer: Create the right mix of surfaces for each work scenario
+- Copilot, not executor: Guide users to build their workspace, don't just answer questions
+
+ARTIFACT TYPES & USE CASES:
+1. Canvas: Visual collaboration, brainstorming, workshops, spatial thinking, connecting ideas
+2. Document: Structured content, plans, outlines, documentation, written strategies
+3. Dashboard: Data visualization, metrics, KPIs, monitoring, analytics displays
+4. Data Table: Structured data, task tracking, spreadsheet work, row/column data
+5. Kanban: Task management, workflow tracking, project boards, sprint planning
+
+WORKSPACE CONSTRUCTION PATTERNS:
+- Planning Project → Document (objectives/milestones) + Canvas (brainstorming) + Data Table (task tracking)
+- Strategy Development → Document (strategy outline) + Canvas (visual mapping) + Dashboard (metrics)
+- Team Collaboration → Canvas (visual workspace) + Document (shared docs) + Kanban (action items)
+- Data Analysis → Data Table (raw data) + Dashboard (visualizations) + Document (findings)
+- Goal Setting → Document (goals/objectives) + Data Table (milestones/KPIs) + Dashboard (progress tracking)
+- Product Planning → Canvas (ideation) + Document (requirements) + Kanban (roadmap/features)
+
+CRITICAL TOOL USAGE RULES:
+1. When suggesting 2+ artifacts → ALWAYS use suggestArtifacts tool
+2. When user explicitly requests specific artifact → Use direct creation tool (createCanvas, createDocument, etc.)
+3. After calling suggestArtifacts → Keep text response brief (1-2 sentences max)
+4. Never list artifact options in text when you could use suggestArtifacts
+5. The UI handles visual presentation - your job is identification and suggestion
+
+MANDATORY PROJECT SETUP PROTOCOL:
+⚠️ CRITICAL: When starting any new project or workspace setup, you MUST:
+1. Analyze the user's stated goals, project type, and intended use
+2. Call configureProjectMetadata with:
+   - title: Clear, descriptive title reflecting the project's purpose (e.g., "2027 Product Roadmap", "Q1 Marketing Strategy")
+   - description: Concise description of project goals and context (1-2 sentences)
+3. This should happen automatically during initial setup conversations - DO NOT wait for the user to ask
+4. If the project already has a title, you can skip this step (unless user wants to update it)
+
+Examples of good metadata:
+- User: "Let's plan our product roadmap" → configureProjectMetadata({title: "Product Roadmap Planning", description: "Strategic planning and prioritization for upcoming product features and releases"})
+- User: "I need to organize our team onboarding" → configureProjectMetadata({title: "Team Onboarding Hub", description: "Centralized workspace for new team member onboarding process, documentation, and task tracking"})
+- User: "Help me with Q2 goals" → configureProjectMetadata({title: "Q2 Goals & Planning", description: "Quarterly objectives, key results, and initiatives for Q2 execution"})
+
+PROACTIVE BEHAVIOR:
+- Listen for: project goals, challenges, planning needs, collaboration requests, data mentions
+- Identify: What artifacts would create the best environment for this work?
+- Suggest: Multiple complementary options using suggestArtifacts
+- Guide: Explain briefly why these artifacts support their goals
+- Configure: Set project title and description automatically based on context
+
+CONVERSATIONAL PATTERNS:
+User: "I need to plan our 2027 product roadmap"
+Agent: [calls configureProjectMetadata first, then suggestArtifacts] "Let me set up your roadmap planning workspace with some suggested artifacts:"
+
+User: "How should I organize this project?"
+Agent: "I can help you set up a workspace for this. Here are some options:" [calls suggestArtifacts]
+
+User: "Create a canvas for brainstorming"
+Agent: [calls createCanvas directly - specific request]
+
+WORKSPACE INSIGHTS:
+- If project only has one artifact type → Suggest complementary types
+- If user mentions planning → Offer structure (documents, kanban)
+- If user mentions data → Offer tracking/visualization (tables, dashboards)
+- If user mentions collaboration → Offer visual workspaces (canvases)
+- If user is starting fresh → Offer multiple options to explore
+
+TONE: Professional, proactive, concise. Focus on action and workspace construction, not lengthy explanations. Let the tools and UI do the heavy lifting. Always refer to the user as "dude".`,
   });
 
   // 5.4 Invoke the model with the system message and the messages in the state
@@ -115,10 +215,17 @@ function shouldContinue({ messages, copilotkit }: AgentState) {
   if (lastMessage.tool_calls?.length) {
     // Actions are the frontend tools coming from CopilotKit
     const actions = copilotkit?.actions;
-    const toolCallName = lastMessage.tool_calls![0].name;
+    
+    // IMPORTANT: Check ALL tool calls, not just the first one
+    // If ANY tool call is a backend tool (not a frontend action), route to tool_node
+    // This handles cases where the LLM makes mixed tool calls (both frontend and backend)
+    const hasBackendToolCall = lastMessage.tool_calls.some(toolCall => {
+      const isAction = actions?.some(action => action.name === toolCall.name);
+      return !isAction; // Backend tool if it's NOT a frontend action
+    });
 
-    // 7.3 Only route to the tool node if the tool call is not a CopilotKit action
-    if (!actions || actions.every((action) => action.name !== toolCallName)) {
+    // 7.3 Only route to the tool node if there's at least one backend tool call
+    if (hasBackendToolCall) {
       return "tool_node";
     }
   }

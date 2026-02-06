@@ -1,22 +1,95 @@
-# Product Vision: AI-Powered Collaboration Tool
+# Product Vision: Dynamic Collaborative Surface
 
 ## Introduction & Overview
 
-This document describes the vision for transforming this project into a next-generation AI-powered collaboration tool where AI agents dynamically compose user experiences through a protocol-based architecture. The application centers around AI chat as the primary interface, enabling users to collaborate with AI agents across multiple specialized surface types within persistent, multi-window conversations.
+**Dynamic Collaborative Surface** is an AI-driven platform that empowers teams to create their ideal working environment through real-time collaborative surfaces. Users interact with AI agents through a chat-first interface to create and manage multiple surface types within customizable project workspaces.
+
+**Design Inspiration:**
+- **ChatGPT**: Conversational interface, minimalism, progressive disclosure
+- **Miro**: Canvas interactions, real-time collaboration, workspace flexibility
+- **Attio**: Modern UI patterns and interactions
+- **V7**: Clean visual design
 
 ### Core Value Proposition
 
 - **AI-First Interface**: Chat is not a feature—it's the central hub for all interaction and collaboration
-- **Dynamic Composition**: AI agents compose user experiences on-demand through protocol-based communication
-- **Multi-Surface Collaboration**: Work across different surface types (canvas, documents, dashboards, data tables) within a single conversation
-- **Persistent Workspaces**: Full continuity across sessions with persistent chat windows, surface configurations, and editing state
-- **Flexible Layouts**: Seamlessly transition between inline and docked surface rendering modes
+- **Real-Time Collaboration**: Powered by Liveblocks across multiple surface types
+- **Project-Based Workspaces**: Persistent state and flexible layouts within project containers
+- **Seamless Multi-Surface Collaboration**: Work across different surface types (canvas, documents, dashboards, data tables) within a single conversation context
+- **Dynamic Environment**: The UI moulds and adjusts to meet the needs of the user/team
 
 ### AI Chat as Central Hub
 
 Unlike traditional applications where chat is a sidebar or modal, this tool positions AI chat as the primary interface. Users interact with AI agents through natural language, and agents respond by dynamically creating and managing specialized surfaces for different types of work. The chat window maintains full conversation history, context, and state across sessions.
 
+### AI-First Development Principle
+
+Every user capability must be accessible through the chat interface. When a developer adds a new feature (e.g., "user can create a dashboard"), they must simultaneously expose that capability to the AI agent as a tool. This ensures:
+
+1. **Feature Parity:** AI agents have the same capabilities as UI controls
+2. **Natural Language Interface:** Users can accomplish tasks conversationally
+3. **Consistency:** No "UI-only" or "chat-only" features
+4. **Future-Proof:** New modalities (voice, etc.) can leverage existing tools
+
+**Implementation:** All user-facing capabilities are exposed via CopilotKit's `useFrontendTool` hook in the chat interface component. See `AI_TOOL_DEVELOPMENT.md` for detailed guidelines on creating chat tools.
+
+## Project-Based Architecture
+
+Projects are the top-level concept. Users can set up multiple projects, each housing an independent topic of work and collaborative environment. Every project starts with a canvas artifact, which is the default view. The chat experience supports users in creating new artifacts like a Document, Datatable, or even another canvas. These artifacts can be dropped on the canvas and can be pinned to individual views.
+
+Projects are the top-level container that wrap:
+- **Chat Thread**: A unique conversation thread managed by LangGraph/CopilotKit (identified by `threadId`)
+- **Artifacts**: Multiple surfaces (canvas, document, dashboard, data_table) that belong to the project
+
+```typescript
+// Core data model
+interface Project {
+  id: string;              // Project ID (used in routes: /projects/[projectId])
+  threadId: string;        // Unique chat thread ID for LangGraph checkpointing
+  title: string | null;    // Project title (auto-generated or user-defined)
+  org_id: string;          // Organization ID
+  created_by: string;      // User ID
+  created_at: string;      // ISO timestamp
+  updated_at?: string;     // ISO timestamp
+  artifacts: Artifact[];   // Array of artifacts/surfaces
+}
+
+interface Artifact {
+  id: string;              // Artifact ID (also used as Liveblocks room ID for canvas)
+  projectId: string;       // Reference to parent project
+  type: 'canvas' | 'document' | 'dashboard' | 'data_table';
+  title: string;           // Artifact title
+  data: any;               // Type-specific data
+  layout?: LayoutConfig;   // Position, size, visibility settings
+  created_at: string;
+  updated_at?: string;
+}
+```
+
 ## Architecture & Protocol
+
+### Real-Time Collaboration via Liveblocks
+
+**Current Implementation:**
+- Each canvas artifact is a separate Liveblocks room (room ID = artifact ID)
+- Room storage contains `shapes` (LiveMap) for collaborative drawing
+- Presence tracking for selected shapes (multi-user awareness)
+- Undo/redo history support
+- **Status**: Only canvas uses Liveblocks; document/dashboard/data_table are placeholders
+
+**Liveblocks Room Pattern:**
+```typescript
+// Each canvas artifact gets its own Liveblocks room
+<RoomProvider
+  id={artifactId}  // Room ID = Artifact ID
+  initialPresence={{ selectedShape: null }}
+  initialStorage={{ shapes: new LiveMap() }}
+>
+  <ClientSideSuspense fallback={<div>Loading...</div>}>
+    {() => <Whiteboard />}
+  </ClientSideSuspense>
+</RoomProvider>
+```
 
 ### AG-UI Protocol Foundation
 
@@ -226,12 +299,18 @@ The application maintains full continuity across sessions through comprehensive 
 
 The application is built on modern, scalable technologies:
 
-- **Frontend**: React 19+ with Next.js 16
-- **Backend**: LangGraph for agent orchestration
-- **AI Integration**: CopilotKit for AI agent communication
-- **Database**: Supabase (PostgreSQL) for persistence
+- **Frontend**: React 19 with Next.js 16 (App Router)
+- **Styling**: Tailwind CSS 4
+- **Real-Time**: Liveblocks (@liveblocks/client ^3.13.3, @liveblocks/react ^3.13.3)
+- **AI Integration**: CopilotKit (1.50.0) for AI agent communication
+- **Backend**: LangGraph for agent orchestration, LangChain for AI tooling
+- **AI Model**: OpenAI GPT-4o for chat model
+- **Drag-and-Drop**: @dnd-kit/core
+- **Components**: Radix UI for accessible components, ShadCN for component library
+- **Database**: Supabase (PostgreSQL) for persistence (planned; currently localStorage)
 - **Protocol**: AG-UI protocol for surface composition
 - **Monorepo**: Turborepo with pnpm workspaces
+- **Apps**: `apps/web` (Next.js), `apps/agent` (LangGraph)
 
 ### How Existing Components Relate to the Vision
 
@@ -300,6 +379,21 @@ While AI agents compose experiences, users maintain full control:
 - Layout customization
 - Override agent decisions
 - Direct manipulation of all surfaces
+
+### 5. Dynamic and Non-Deterministic Environment
+
+Much of the project surface is free for the user to adjust and alter to suit their needs. The UI moulds and adjusts dynamically to meet the needs of the user/team.
+
+## Key Principles Summary
+
+1. **Chat-First**: Chat is the primary interface, not a sidebar feature
+2. **Dynamic and Non-Deterministic Environment**: The project surface adapts to user needs
+3. **Real-Time First**: All surfaces should support real-time collaboration
+4. **Project-Centric**: Everything belongs to a project (thread + artifacts)
+5. **State Persistence**: All state must persist across sessions
+6. **Minimalist UX**: Clean, intuitive, inspired by ChatGPT and Miro
+7. **Protocol-Driven**: AI agents compose UI through structured communication
+8. **User Agency**: Users maintain full control despite AI assistance
 
 ## Future Considerations
 

@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback } from 'react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { type Artifact, type ArtifactType } from '@/types/projects';
-import { useProjects } from './useProjects';
+import { supabase } from '@/lib/supabase';
 
 interface UseArtifactsReturn {
   artifacts: Artifact[];
@@ -27,205 +28,159 @@ function generateUUID(): string {
   });
 }
 
+// Transform database artifact to Artifact interface
+function transformArtifact(dbArtifact: any): Artifact {
+  return {
+    id: dbArtifact.id,
+    projectId: dbArtifact.project_id,
+    type: dbArtifact.type,
+    title: dbArtifact.title,
+    data: dbArtifact.data,
+    layout: dbArtifact.layout,
+    created_at: dbArtifact.created_at,
+    updated_at: dbArtifact.updated_at,
+  };
+}
+
 export function useArtifacts(projectId: string): UseArtifactsReturn {
-  const { getProject, updateProject } = useProjects();
-  const [artifacts, setArtifacts] = useState<Artifact[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
 
-  // Load artifacts from project
-  useEffect(() => {
-    const project = getProject(projectId);
-    if (project) {
-      setArtifacts(project.artifacts || []);
-      setLoading(false);
-    } else {
-      setLoading(false);
-    }
-  }, [projectId, getProject]);
+  // Fetch artifacts for this project
+  const { data: artifacts = [], isLoading, error: queryError } = useQuery({
+    queryKey: ['artifacts', projectId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('artifacts')
+        .select('*')
+        .eq('project_id', projectId)
+        .order('created_at', { ascending: true });
+      
+      if (error) throw error;
+      return (data || []).map(transformArtifact);
+    },
+    enabled: !!projectId,
+  });
 
-  const saveArtifacts = useCallback((newArtifacts: Artifact[]) => {
-    // Read directly from localStorage to avoid race condition with hook state
-    let project = getProject(projectId);
-    if (!project && typeof window !== 'undefined') {
-      // Fallback: read directly from localStorage if hook state hasn't loaded yet
-      try {
-        const stored = localStorage.getItem('projects');
-        if (stored) {
-          const allProjects = JSON.parse(stored);
-          project = allProjects.find((p: any) => p.id === projectId);
-        }
-      } catch (err) {
-        console.error('Error reading from localStorage:', err);
-      }
-    }
-    if (!project) {
-      throw new Error('Project not found');
-    }
-    updateProject(projectId, { artifacts: newArtifacts });
-    setArtifacts(newArtifacts);
-  }, [projectId, getProject, updateProject]);
+  // Convert error to string for API compatibility
+  const error = queryError ? (queryError instanceof Error ? queryError.message : 'Failed to fetch artifacts') : null;
 
+  // Create artifact mutation with idempotent upsert
+  const createArtifactMutation = useMutation({
+    mutationFn: async ({ type, title, data: artifactData }: { type: ArtifactType; title: string; data?: any }): Promise<Artifact> => {
+      const artifactId = generateUUID();
+      
+      // Use upsert to handle potential duplicates (idempotent operation)
+      const { data, error } = await supabase
+        .from('artifacts')
+        .upsert({
+          id: artifactId,
+          project_id: projectId,
+          type,
+          title,
+          data: artifactData || {},
+        }, { onConflict: 'id' })
+        .select()
+        .single();
+      
+      if (error) throw error;
+      return transformArtifact(data);
+    },
+    onSuccess: () => {
+      // Invalidate both artifacts and projects queries to keep everything in sync
+      queryClient.invalidateQueries({ queryKey: ['artifacts', projectId] });
+      queryClient.invalidateQueries({ queryKey: ['projects'] });
+    },
+  });
+
+  // Wrapper to maintain API compatibility (returns Artifact | null)
   const createArtifact = useCallback(async (
     type: ArtifactType,
     title: string,
     data?: any
   ): Promise<Artifact | null> => {
     try {
-      setError(null);
-
-      const now = new Date().toISOString();
-      const newArtifact: Artifact = {
-        id: generateUUID(),
-        projectId,
-        type,
-        title,
-        data: data || {},
-        created_at: now,
-        updated_at: now,
-      };
-
-      // #region agent log
-      fetch('http://127.0.0.1:7246/ingest/08a37e15-b31e-41bb-90e4-9cda9f8796c5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'useArtifacts.ts:88',message:'createArtifact - before merge',data:{projectId,currentArtifactsCount:artifacts.length,newArtifactId:newArtifact.id,newArtifactTitle:title},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
-      // #endregion
-      
-      // Get current artifacts from project to avoid stale state
-      let currentArtifacts = artifacts;
-      let project = getProject(projectId);
-      if (!project && typeof window !== 'undefined') {
-        try {
-          const stored = localStorage.getItem('projects');
-          if (stored) {
-            const allProjects = JSON.parse(stored);
-            project = allProjects.find((p: any) => p.id === projectId);
-            if (project) {
-              currentArtifacts = project.artifacts || [];
-            }
-          }
-        } catch (err) {
-          console.error('Error reading from localStorage:', err);
-        }
-      } else if (project) {
-        currentArtifacts = project.artifacts || [];
-      }
-
-      // #region agent log
-      fetch('http://127.0.0.1:7246/ingest/08a37e15-b31e-41bb-90e4-9cda9f8796c5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'useArtifacts.ts:107',message:'createArtifact - after reading project',data:{projectId,currentArtifactsCount:currentArtifacts.length,artifactIds:currentArtifacts.map((a:any)=>a.id)},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
-      // #endregion
-
-      const updatedArtifacts = [...currentArtifacts, newArtifact];
-      
-      // #region agent log
-      fetch('http://127.0.0.1:7246/ingest/08a37e15-b31e-41bb-90e4-9cda9f8796c5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'useArtifacts.ts:111',message:'createArtifact - after merge',data:{projectId,updatedArtifactsCount:updatedArtifacts.length,allArtifactIds:updatedArtifacts.map((a:any)=>a.id)},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
-      // #endregion
-      
-      saveArtifacts(updatedArtifacts);
-
-      return newArtifact;
+      return await createArtifactMutation.mutateAsync({ type, title, data });
     } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to create artifact';
-      setError(errorMessage);
       console.error('Error creating artifact:', err);
       return null;
     }
-  }, [artifacts, projectId, saveArtifacts, getProject]);
+  }, [createArtifactMutation]);
 
+  // Update artifact mutation
+  const updateArtifactMutation = useMutation({
+    mutationFn: async ({ artifactId, updates }: { artifactId: string; updates: Partial<Artifact> }) => {
+      // Transform updates to match database column names
+      const dbUpdates: any = {};
+      if (updates.title !== undefined) dbUpdates.title = updates.title;
+      if (updates.data !== undefined) dbUpdates.data = updates.data;
+      if (updates.layout !== undefined) dbUpdates.layout = updates.layout;
+      if (updates.type !== undefined) dbUpdates.type = updates.type;
+      // Note: projectId should not be updated
+
+      const { error } = await supabase
+        .from('artifacts')
+        .update(dbUpdates)
+        .eq('id', artifactId);
+      
+      if (error) throw error;
+      return true;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['artifacts', projectId] });
+      queryClient.invalidateQueries({ queryKey: ['projects'] });
+    },
+  });
+
+  // Wrapper to maintain API compatibility (returns boolean)
   const updateArtifact = useCallback(async (
     artifactId: string,
     updates: Partial<Artifact>
   ): Promise<boolean> => {
     try {
-      setError(null);
-
-      // Get current artifacts from project to avoid stale state
-      let currentArtifacts = artifacts;
-      let project = getProject(projectId);
-      if (!project && typeof window !== 'undefined') {
-        try {
-          const stored = localStorage.getItem('projects');
-          if (stored) {
-            const allProjects = JSON.parse(stored);
-            project = allProjects.find((p: any) => p.id === projectId);
-            if (project) {
-              currentArtifacts = project.artifacts || [];
-            }
-          }
-        } catch (err) {
-          console.error('Error reading from localStorage:', err);
-        }
-      } else if (project) {
-        currentArtifacts = project.artifacts || [];
-      }
-
-      const updatedArtifacts = currentArtifacts.map((artifact) => {
-        if (artifact.id === artifactId) {
-          return {
-            ...artifact,
-            ...updates,
-            updated_at: new Date().toISOString(),
-          };
-        }
-        return artifact;
-      });
-
-      const updated = updatedArtifacts.find((artifact) => artifact.id === artifactId);
-      if (!updated) {
-        throw new Error('Artifact not found');
-      }
-
-      saveArtifacts(updatedArtifacts);
+      await updateArtifactMutation.mutateAsync({ artifactId, updates });
       return true;
     } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to update artifact';
-      setError(errorMessage);
       console.error('Error updating artifact:', err);
       return false;
     }
-  }, [artifacts, projectId, saveArtifacts, getProject]);
+  }, [updateArtifactMutation]);
 
+  // Delete artifact mutation
+  const deleteArtifactMutation = useMutation({
+    mutationFn: async (artifactId: string) => {
+      const { error } = await supabase
+        .from('artifacts')
+        .delete()
+        .eq('id', artifactId);
+      
+      if (error) throw error;
+      return true;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['artifacts', projectId] });
+      queryClient.invalidateQueries({ queryKey: ['projects'] });
+    },
+  });
+
+  // Wrapper to maintain API compatibility (returns boolean)
   const deleteArtifact = useCallback(async (artifactId: string): Promise<boolean> => {
     try {
-      setError(null);
-
-      // Get current artifacts from project to avoid stale state
-      let currentArtifacts = artifacts;
-      let project = getProject(projectId);
-      if (!project && typeof window !== 'undefined') {
-        try {
-          const stored = localStorage.getItem('projects');
-          if (stored) {
-            const allProjects = JSON.parse(stored);
-            project = allProjects.find((p: any) => p.id === projectId);
-            if (project) {
-              currentArtifacts = project.artifacts || [];
-            }
-          }
-        } catch (err) {
-          console.error('Error reading from localStorage:', err);
-        }
-      } else if (project) {
-        currentArtifacts = project.artifacts || [];
-      }
-
-      const updatedArtifacts = currentArtifacts.filter((artifact) => artifact.id !== artifactId);
-      saveArtifacts(updatedArtifacts);
-
+      await deleteArtifactMutation.mutateAsync(artifactId);
       return true;
     } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to delete artifact';
-      setError(errorMessage);
       console.error('Error deleting artifact:', err);
       return false;
     }
-  }, [artifacts, projectId, saveArtifacts, getProject]);
+  }, [deleteArtifactMutation]);
 
+  // Get artifact by ID from cached data
   const getArtifact = useCallback((artifactId: string): Artifact | undefined => {
     return artifacts.find((artifact) => artifact.id === artifactId);
   }, [artifacts]);
 
   return {
     artifacts,
-    loading,
+    loading: isLoading,
     error,
     createArtifact,
     updateArtifact,

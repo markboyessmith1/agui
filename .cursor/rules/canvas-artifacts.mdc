@@ -1,0 +1,38 @@
+---
+description: Canvas artifacts must always render full editable interfaces, never placeholders
+globs: apps/web/src/components/canvas/**/*.tsx
+alwaysApply: false
+---
+
+# Canvas Artifact Rendering
+
+When rendering artifacts on the canvas, ALWAYS use the full editable interface component, NEVER a placeholder.
+
+## Rule
+
+- Document artifacts must render the full Document editing interface (rich text editor)
+- Dashboard artifacts must render the full Dashboard interface with editable widgets
+- Data Table artifacts must render the full Data Table interface with editable cells
+- Canvas artifacts must render the full Whiteboard interface
+
+## Anti-Pattern (Never Do This)
+
+```tsx
+// BAD - Placeholder component
+<DocumentPlaceholder title={artifact.title} />
+<DashboardPlaceholder />
+<DataTablePlaceholder />
+```
+
+## Correct Pattern
+
+```tsx
+// GOOD - Full editable interface
+<DocumentView artifact={artifact} editable={true} />
+<DashboardView artifact={artifact} editable={true} />
+<DataTableView artifact={artifact} editable={true} />
+```
+
+## Rationale
+
+The canvas is a collaborative workspace where users expect to interact directly with artifacts. Placeholders break the workflow by requiring users to navigate away from the canvas to edit content.

@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 
+import { QueryProvider } from "@/providers/QueryProvider";
 import { CopilotKitProvider } from "@/components/providers/CopilotKitProvider";
+import { MotionProvider } from "@/components/providers/MotionProvider";
 import "./globals.css";
 import "@copilotkit/react-ui/styles.css";
 
@@ -15,11 +17,15 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className={"antialiased"}>
-        <CopilotKitProvider>
-          {children}
-        </CopilotKitProvider>
+    <html lang="en" className="h-full overflow-hidden">
+      <body className="antialiased h-full overflow-hidden">
+        <QueryProvider>
+          <MotionProvider>
+            <CopilotKitProvider>
+              {children}
+            </CopilotKitProvider>
+          </MotionProvider>
+        </QueryProvider>
       </body>
     </html>
   );
